@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run VC Smart Git",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extensions/vc-smart-git"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/extensions/vc-smart-git/out/**/*.js"
+      ],
+      "preLaunchTask": "compile:vc-smart-git"
+    },
+    {
+      "name": "Run VC Smart Search",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}/extensions/vc-smart-search"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/extensions/vc-smart-search/out/**/*.js"
+      ],
+      "preLaunchTask": "compile:vc-smart-search"
+    }
+  ]
+}

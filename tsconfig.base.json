@@ -6,12 +6,6 @@
     "lib": [
       "ES2022"
     ],
-    "types": [
-      "node",
-      "vscode"
-    ],
-    "rootDir": "src",
-    "outDir": "out",
     "strict": true,
     "noImplicitOverride": true,
     "noUncheckedIndexedAccess": true,
@@ -20,8 +14,5 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "sourceMap": true
-  },
-  "include": [
-    "src/**/*.ts"
-  ]
+  }
 }

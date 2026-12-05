@@ -1,0 +1,21 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "compile:vc-smart-git",
+      "type": "npm",
+      "script": "compile",
+      "path": "extensions/vc-smart-git",
+      "problemMatcher": "$tsc",
+      "group": "build"
+    },
+    {
+      "label": "compile:vc-smart-search",
+      "type": "npm",
+      "script": "compile",
+      "path": "extensions/vc-smart-search",
+      "problemMatcher": "$tsc",
+      "group": "build"
+    }
+  ]
+}

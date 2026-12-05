@@ -1,0 +1,63 @@
+{
+  "name": "vc-smart-search",
+  "displayName": "VC Smart Search",
+  "description": "Double-Shift file navigation and project-wide text search with inline preview.",
+  "version": "0.1.1",
+  "icon": "resources/icon.png",
+  "publisher": "congnguyencn",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/congnguyen1124/vc-smart-git.git",
+    "directory": "extensions/vc-smart-search"
+  },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["Other", "Keymaps"],
+  "keywords": ["search", "find in files", "quick open", "double shift", "jetbrains"],
+  "main": "./out/extension.js",
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": { "supported": true }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "vcSmartSearch.findFiles", "title": "Find Files", "category": "VC Smart Search" },
+      { "command": "vcSmartSearch.findText", "title": "Find in Files", "category": "VC Smart Search" },
+      { "command": "vcSmartSearch.findInFolder", "title": "Find in Folder with VC Smart Search" }
+    ],
+    "keybindings": [
+      { "command": "vcSmartSearch.findFiles", "key": "shift shift", "when": "!inQuickOpen && !terminalFocus" },
+      { "command": "vcSmartSearch.findFiles", "key": "ctrl+p", "mac": "cmd+p", "when": "config.vcSmartSearch.overrideSearchShortcuts && !inQuickOpen && !terminalFocus" },
+      { "command": "vcSmartSearch.findText", "key": "ctrl+f", "mac": "cmd+f", "when": "config.vcSmartSearch.overrideSearchShortcuts && !inQuickOpen && !terminalFocus && !editorFindWidgetFocused" },
+      { "command": "vcSmartSearch.findText", "key": "ctrl+shift+f", "mac": "cmd+shift+f", "when": "config.vcSmartSearch.overrideSearchShortcuts && !inQuickOpen && !terminalFocus" }
+    ],
+    "menus": {
+      "explorer/context": [
+        { "command": "vcSmartSearch.findInFolder", "when": "explorerResourceIsFolder", "group": "navigation@20" }
+      ],
+      "commandPalette": [
+        { "command": "vcSmartSearch.findInFolder", "when": "false" }
+      ]
+    },
+    "configuration": {
+      "title": "VC Smart Search",
+      "properties": {
+        "vcSmartSearch.overrideSearchShortcuts": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Use VC Smart Search for the default Quick Open, Find and Find in Files shortcuts."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "clean": "node ../../scripts/clean-extension.mjs",
+    "compile": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "watch": "tsc -w -p tsconfig.json",
+    "test": "npm run compile && node --test out/test/*.test.js",
+    "package": "npm test && node ../../scripts/package-extension.mjs"
+  }
+}

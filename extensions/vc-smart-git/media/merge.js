@@ -3,7 +3,7 @@
 
   const vscode = acquireVsCodeApi();
   const {
-    scanConflicts, createDraft, isPending, canIgnoreSide, canResolveSimple, resolveSimpleDraft,
+    scanConflicts, createDraft, isPending, canIgnoreSide, canResolveSimple, canApplyCleanChange, resolveDraftBatch,
     resolveBlock, editDraft, draftRegions,
     splitLines, changeColors, sourceRanges, createPaneLayout, mapRow, paneRow,
   } = globalThis.SmartGitMerge;
@@ -24,6 +24,7 @@
   let pending = [];
   let hasMarkers = false;
   let inputSelection;
+  let menuBlock = -1;
   let activeIndex = 0;
   let showRevision = false;
   let showBase = false;
@@ -67,16 +68,24 @@
   function loadRevisions() {
     const base = file.base.text !== undefined || !file.base.present ? splitLines(file.base.text) : undefined;
     const working = (file.working.text ?? '').split('\n');
-    const conflicts = draft.blocks.map(({ original }) => original);
+    const conflicts = draft.blocks.filter(({ kind }) => kind === 'conflict').map(({ original }) => original);
     const entries = ['ours', 'theirs', 'base'].map((key) => {
       const version = file[key];
       const lines = splitLines(version.text);
       const columns = lines.reduce((width, line) => Math.max(width, line.replaceAll('\t', '    ').length), 0);
       const colors = version.text !== undefined || !version.present ? changeColors(base, lines) : changeColors();
-      const ranges = conflicts.length ? sourceRanges(working, lines, conflicts) : [];
+      const originals = conflicts.length ? sourceRanges(working, lines, conflicts) : [];
+      let original = 0;
+      let end = 0;
+      const ranges = draft.blocks.map((block) => {
+        const range = block.ranges?.[key] ?? originals[original++];
+        const start = Math.max(range.start, end);
+        end = Math.max(start, range.end);
+        return { start, end };
+      });
       return [key, { ...version, lines, columns, colors, ranges }];
     });
-    conflicts.forEach((_, index) => {
+    draft.blocks.forEach((_, index) => {
       const ranges = entries.map(([, revision]) => revision.ranges[index]);
       const minimum = Math.max(1, ...ranges.map(({ start, end }) => end - start));
       for (const range of ranges) range.minimum = minimum;
@@ -153,7 +162,7 @@
       const line = element('div', `code-line${gap && !trailingBlank ? ' diff-gap' : ''}`);
       if (!processed) {
         applyChangeStyle(line, gap && revision.colors.removed.has(source) ? 'removed' : !gap && revision.colors.kinds[source]);
-        if (block && !line.title) line.classList.add('diff-conflict');
+        if (block?.kind === 'conflict' && !line.title) line.classList.add('diff-conflict');
       }
       if (removed) {
         const count = revision.colors.removed.get(source);
@@ -198,9 +207,9 @@
       control.disabled = disabled;
       return control;
     };
-    const append = block.manual || block[left ? 'theirs' : 'ours'] === 'accepted';
+    const append = block.kind === 'conflict' && block[left ? 'theirs' : 'ours'] === 'accepted';
     const apply = button('take', append ? (left ? '↳' : '↲') : (left ? '»' : '«'),
-      `${append ? 'Append' : 'Accept'} ${label} in Result`, busy);
+      `${append ? 'Append' : 'Accept'} ${label} in Result${block.kind === 'conflict' ? ' · Ctrl-click or Cmd-click to finish this conflict' : ''}`, busy);
     const canIgnore = canIgnoreSide(block, side);
     const ignore = button('ignore', '×', `Ignore ${label} for this conflict`, !canIgnore || busy);
     if (!canIgnore) ignore.title = 'Base unavailable. Edit Result or accept this side.';
@@ -228,7 +237,7 @@
       applyChangeStyle(number, kind);
       applyChangeStyle(background, kind);
       const removed = resultColors.removed.has(line);
-      if (unresolved && !kind && !removed) {
+      if (unresolved && block.kind === 'conflict' && !kind && !removed) {
         if (regions[index].endLine > line) background.classList.add('diff-conflict');
         else background.classList.add('conflict-boundary');
       }
@@ -265,6 +274,7 @@
 
   function onScroll(event) {
     if (!file) return;
+    if (menuBlock >= 0) closeChoices();
     const source = event.currentTarget;
     if (scrollPositions.get(source) === source.scrollTop) return;
     scrollPositions.set(source, source.scrollTop);
@@ -287,6 +297,8 @@
     }
     pending = draft.blocks.flatMap((block, index) => isPending(block) ? [index] : []);
     const count = pending.length;
+    const conflictCount = pending.filter((index) => draft.blocks[index].kind === 'conflict').length;
+    const cleanCount = count - conflictCount;
     if (count && !pending.includes(activeIndex)) activeIndex = pending.find((index) => index > activeIndex) ?? pending[0];
     const current = count ? draft.blocks[activeIndex] : undefined;
     const simpleCount = draft.blocks.filter(canResolveSimple).length;
@@ -294,28 +306,34 @@
     editor.readOnly = busy || !editable;
     const ready = editable && !count && !hasMarkers;
     const title = !editable ? 'Choose a revision' : hasMarkers ? 'Check conflict markers'
-      : count ? `${count} unresolved` : 'Ready to stage';
+      : count ? [cleanCount && `${cleanCount} change${cleanCount === 1 ? '' : 's'}`,
+        conflictCount && `${conflictCount} conflict${conflictCount === 1 ? '' : 's'}`].filter(Boolean).join(' · ')
+        : 'Ready to stage';
     setText('progress', title);
     byId('progress').className = `status ${ready ? 'resolved' : 'unresolved'}`;
-    setText('position', count ? `Conflict ${pending.indexOf(activeIndex) + 1} of ${count}` : 'No unresolved conflicts');
+    setText('position', count ? `Change ${pending.indexOf(activeIndex) + 1} of ${count}` : 'All changes processed');
     const oursLabel = file.oursLabel && file.oursLabel !== '(detached)' ? file.oursLabel : 'Git index · Stage 2';
     const theirsLabel = file.theirsLabel || 'Git index · Stage 3';
     setText('oursName', showBase ? 'Base' : file.operation === 'rebase' ? 'Rebase target' : 'Current');
     setText('oursMeta', showBase ? 'Common ancestor' : oursLabel);
     setText('theirsMeta', theirsLabel);
     setText('resultMeta', draft !== initialDraft ? 'Edited draft' : 'Editable draft');
-    const oursAppend = current?.manual || current?.theirs === 'accepted';
-    const theirsAppend = current?.manual || current?.ours === 'accepted';
+    const oursAppend = current?.kind === 'conflict' && current.theirs === 'accepted';
+    const theirsAppend = current?.kind === 'conflict' && current.ours === 'accepted';
     setText('useOurs', oursAppend ? 'Append Current →' : 'Accept Current →');
     setText('useTheirs', theirsAppend ? '← Append Incoming' : '← Accept Incoming');
     setText('footerHelp', file.working.note || (hasMarkers ? 'Remove the Git conflict markers in Result before staging.'
-      : !count ? 'All conflicts processed. Review Result, then apply and stage.'
-        : resolvedNotice || (current.base === undefined && !current.manual && current.ours !== 'accepted' && current.theirs !== 'accepted'
+      : !count ? 'All changes processed. Review Result, then apply and stage.'
+        : resolvedNotice || (current.kind === 'change' ? 'Accept or ignore this change, or apply non-conflicting changes from the toolbar.'
+          : current.base === undefined && !current.manual && current.ours !== 'accepted' && current.theirs !== 'accepted'
           ? 'Base is unavailable for this conflict. Choose a side or edit Result.'
           : 'Accept or ignore each side. Accepting the second side appends its changes.')));
     const disabled = {
       previous: count < 2, next: count < 2, toggleRevision: !editable, toggleBase: !file.base.present,
       resolveSimple: !editable || !simpleCount,
+      applyCurrentChanges: !editable || !draft.blocks.some((block) => canApplyCleanChange(block, 'ours')),
+      applyAllChanges: !editable || !cleanCount || !draft.blocks.some((block) => canApplyCleanChange(block, 'all')),
+      applyIncomingChanges: !editable || !draft.blocks.some((block) => canApplyCleanChange(block, 'theirs')),
       useOurs: current?.ours !== null, useTheirs: current?.theirs !== null,
       useBase: current?.base === undefined, keepResult: !current?.manual,
       undoChoice: !undo.length, apply: !ready,
@@ -374,10 +392,12 @@
     render();
   }
 
-  function resolveSimple() {
-    if (byId('resolveSimple').disabled) return;
-    const { draft: nextDraft, count } = resolveSimpleDraft(draft);
-    update(nextDraft, activeIndex, `Resolved ${count} simple conflict${count === 1 ? '' : 's'} in Result.`);
+  function applyBatch(mode) {
+    if (!draft || busy) return;
+    const { draft: nextDraft, count } = resolveDraftBatch(draft, mode);
+    const action = mode === 'simple' ? 'Resolved' : 'Applied';
+    const subject = mode === 'simple' ? 'simple conflict' : 'non-conflicting change';
+    update(nextDraft, activeIndex, `${action} ${count} ${subject}${count === 1 ? '' : 's'} in Result.`);
     const next = !byId('apply').disabled ? byId('apply') : byId('undoChoice');
     next.focus({ preventScroll: true });
   }
@@ -387,10 +407,53 @@
     if (!button || busy) return;
     const index = Number(button.dataset.mergeConflict);
     const side = button.dataset.mergeSide;
-    update(resolveBlock(draft, index, button.dataset.mergeAction, side), index);
+    update(resolveBlock(draft, index, button.dataset.mergeAction, side, event.ctrlKey || event.metaKey), index);
     const next = document.querySelector(`[data-merge-conflict="${index}"][data-merge-action="take"]:enabled`);
     (next || (!byId('apply').disabled ? byId('apply') : byId('undoChoice'))).focus({ preventScroll: true });
   }
+
+  function closeChoices() {
+    menuBlock = -1;
+    show('resolveChoices', false);
+  }
+
+  function resolveFromMenu(side) {
+    const index = menuBlock;
+    closeChoices();
+    update(resolveBlock(draft, index, 'take', side, true), index);
+    editor.focus({ preventScroll: true });
+  }
+
+  editor.addEventListener('contextmenu', (event) => {
+    if (busy || !draft) return;
+    const bounds = editor.getBoundingClientRect();
+    const keyboard = event.clientX === 0 && event.clientY === 0;
+    const padding = parseFloat(getComputedStyle(editor).paddingTop);
+    const row = keyboard ? draft.text.slice(0, editor.selectionStart).split('\n').length - 1
+      : Math.floor((editor.scrollTop + event.clientY - bounds.top - padding) / rowHeight);
+    const index = blockAt(row);
+    const block = draft.blocks[index];
+    if (block?.kind !== 'conflict' || !isPending(block)) return;
+    event.preventDefault();
+    menuBlock = index;
+    const menu = byId('resolveChoices');
+    byId('resolveCurrent').disabled = block.ours !== null;
+    byId('resolveIncoming').disabled = block.theirs !== null;
+    show('resolveChoices', true);
+    const x = keyboard ? bounds.left + 12 : event.clientX;
+    const y = keyboard ? bounds.top + row * rowHeight - editor.scrollTop + padding : event.clientY;
+    menu.style.left = `${Math.max(0, Math.min(x, window.innerWidth - menu.offsetWidth))}px`;
+    menu.style.top = `${Math.max(0, Math.min(y, window.innerHeight - menu.offsetHeight))}px`;
+    menu.querySelector('button:enabled')?.focus({ preventScroll: true });
+  });
+  byId('resolveCurrent').onclick = () => resolveFromMenu('ours');
+  byId('resolveIncoming').onclick = () => resolveFromMenu('theirs');
+  document.addEventListener('pointerdown', (event) => {
+    if (menuBlock >= 0 && !byId('resolveChoices').contains(event.target)) closeChoices();
+  });
+  byId('resolveChoices').addEventListener('focusout', (event) => {
+    if (!byId('resolveChoices').contains(event.relatedTarget)) closeChoices();
+  });
 
   function move(offset) {
     if (pending.length < 2) return;
@@ -409,9 +472,12 @@
 
   byId('previous').onclick = () => move(-1);
   byId('next').onclick = () => move(1);
-  byId('resolveSimple').onclick = resolveSimple;
-  byId('useOurs').onclick = () => update(resolveBlock(draft, activeIndex, 'take', 'ours'));
-  byId('useTheirs').onclick = () => update(resolveBlock(draft, activeIndex, 'take', 'theirs'));
+  byId('resolveSimple').onclick = () => applyBatch('simple');
+  byId('applyCurrentChanges').onclick = () => applyBatch('ours');
+  byId('applyAllChanges').onclick = () => applyBatch('all');
+  byId('applyIncomingChanges').onclick = () => applyBatch('theirs');
+  byId('useOurs').onclick = (event) => update(resolveBlock(draft, activeIndex, 'take', 'ours', event.ctrlKey || event.metaKey));
+  byId('useTheirs').onclick = (event) => update(resolveBlock(draft, activeIndex, 'take', 'theirs', event.ctrlKey || event.metaKey));
   byId('keepResult').onclick = () => update(resolveBlock(draft, activeIndex, 'keep'));
   byId('useBase').onclick = () => update(resolveBlock(draft, activeIndex, 'base'));
   byId('acceptOurs').onclick = () => submit('acceptSide', { side: 'ours' });
@@ -429,6 +495,11 @@
     pane.sheet.append(pane.rows);
     pane.scroll.append(pane.sheet, pane.note);
     pane.scroll.addEventListener('click', inlineAction);
+    pane.scroll.addEventListener('contextmenu', (event) => {
+      if (!event.ctrlKey || !event.target.closest('[data-merge-action]')) return;
+      event.preventDefault();
+      inlineAction(event);
+    });
     pane.scroll.addEventListener('scroll', onScroll, { passive: true });
     resize.observe(pane.scroll);
   }
@@ -450,6 +521,12 @@
     update(next, index >= 0 ? index : activeIndex, '', before);
   });
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && menuBlock >= 0) {
+      event.preventDefault();
+      closeChoices();
+      editor.focus({ preventScroll: true });
+      return;
+    }
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
     const key = event.key.toLowerCase();
     if (key !== 'z' && key !== 'y') return;
@@ -463,8 +540,12 @@
   window.addEventListener('message', ({ data }) => {
     if (data.type === 'file') {
       file = data;
+      const texts = Object.fromEntries(['base', 'ours', 'theirs'].map((key) => {
+        const revision = file[key];
+        return [key, revision.text ?? (revision.present ? undefined : '')];
+      }));
       initialDraft = createDraft(file.working.text ?? '', file.markerSize,
-        new Map(file.conflictBases ?? []), !file.base.present);
+        new Map(file.conflictBases ?? []), !file.base.present, texts);
       draft = initialDraft;
       revisions = loadRevisions();
       comparedText = undefined;

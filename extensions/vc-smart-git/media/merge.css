@@ -92,8 +92,11 @@ h1, #fileLocation { overflow: hidden; text-overflow: ellipsis; white-space: nowr
   gap: 6px 10px;
   padding: 5px 10px;
 }
-.toolbar { grid-row: 2; }
-.navigation, .view-tools, .footer-actions { display: flex; align-items: center; flex: none; gap: 6px; }
+.toolbar { grid-row: 2; flex-wrap: wrap; }
+.navigation, .view-tools, .footer-actions, .clean-actions { display: flex; align-items: center; flex: none; gap: 6px; }
+.clean-actions { flex-wrap: wrap; gap: 4px; }
+.clean-actions > span { font-size: 11px; margin-right: 2px; }
+.clean-actions > button { padding-inline: 6px; font-size: 11px; }
 .navigation button { min-width: 28px; padding: 2px 6px; font-size: 15px; }
 #position { margin-left: 4px; }
 #resolveSimple { display: inline-flex; align-items: center; gap: 5px; }
@@ -301,6 +304,21 @@ textarea {
 .empty { padding: 16px; margin: 0; font: var(--vscode-font-size, 13px)/1.5 var(--vscode-font-family, system-ui, sans-serif); }
 .page-footer { grid-row: 5; border-top: 1px solid var(--border); background: var(--surface); }
 #footerHelp { font-size: 11px; }
+.resolve-choices {
+  position: fixed;
+  z-index: 3;
+  display: grid;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--vscode-menu-background, var(--surface));
+  box-shadow: 0 4px 14px var(--vscode-widget-shadow, #0005);
+}
+.resolve-choices button {
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
 
 @media (max-width: 910px) {
   .toolbar { flex-wrap: wrap; }

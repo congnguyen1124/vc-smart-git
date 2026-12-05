@@ -8,21 +8,22 @@ import { GitRepository } from '../git/repository';
 
 type Block = { start: number; end: number; startLine: number; endLine: number; ours: string; base?: string; theirs: string };
 type Side = 'ours' | 'theirs';
-type DraftBlock = { start: number; end: number; original: Block; ours: string | null; theirs: string | null; manual: boolean };
+type DraftBlock = { start: number; end: number; kind: 'change' | 'conflict'; ours: string | null; theirs: string | null; manual: boolean };
 type Draft = { text: string; blocks: DraftBlock[] };
 type Region = { startLine: number; endLine: number };
 type OffsetRange = { start: number; end: number };
 const {
-  scanConflicts, conflictKey, resolveSimpleBlock, createDraft, isPending, resolveBlock, resolveSimpleDraft, editDraft,
+  scanConflicts, conflictKey, resolveSimpleBlock, createDraft, isPending, resolveBlock, resolveDraftBatch, editDraft,
   draftRegions, splitLines, changeColors, sourceRanges, createPaneLayout, mapRow, paneRow,
 } = require('../../media/mergeModel.js') as {
   scanConflicts(text: string, markerSize?: number): { blocks: Block[]; malformed: boolean };
   conflictKey(block: Block): string;
   resolveSimpleBlock(block: Pick<Block, 'base' | 'ours' | 'theirs'>): string | undefined;
-  createDraft(text: string, markerSize: number, bases: Map<string, string>, noAncestor: boolean): Draft;
+  createDraft(text: string, markerSize: number, bases: Map<string, string>, noAncestor: boolean,
+    revisions?: Record<'ours' | 'theirs' | 'base', string>): Draft;
   isPending(block: DraftBlock): boolean;
-  resolveBlock(draft: Draft, index: number, choice: 'take' | 'ignore' | 'keep' | 'base', side?: Side): Draft;
-  resolveSimpleDraft(draft: Draft): { draft: Draft; count: number };
+  resolveBlock(draft: Draft, index: number, choice: 'take' | 'ignore' | 'keep' | 'base', side?: Side, resolveBoth?: boolean): Draft;
+  resolveDraftBatch(draft: Draft, mode: 'simple' | 'all' | Side): { draft: Draft; count: number };
   editDraft(draft: Draft, text: string, selection: OffsetRange | undefined, caret: number): Draft;
   draftRegions(draft: Draft): Region[];
   splitLines(text: string): string[];
@@ -64,6 +65,7 @@ test('Result starts from Base and keeps each side actionable until it has a deci
   assert.equal(isPending(ignored.blocks[0]!), false);
   assert.equal(ignored.text, initial.text);
   assert.equal(resolveBlock(right, 0, 'ignore', 'ours').text, right.text);
+  assert.equal(isPending(resolveBlock(initial, 0, 'take', 'theirs', true).blocks[0]!), false);
   assert.equal(isPending(initial.blocks[0]!), true);
 });
 
@@ -82,7 +84,7 @@ test('manual edits and bulk resolution track conflict offsets without replacing 
   const first = blockText('let count = 2, mode = "sync";\n', 'let count = 1, mode = "async";\n',
     'let count = 1, mode = "sync";\n');
   const initial = createDraft('prefix\n' + first + 'middle\n' + blockText('current\n', 'incoming\n', 'original\n'), 7, new Map(), false);
-  const { draft: combined, count } = resolveSimpleDraft(initial);
+  const { draft: combined, count } = resolveDraftBatch(initial, 'simple');
   assert.equal(count, 1);
   assert.match(combined.text, /count = 2, mode = "async"/);
   assert.equal(isPending(combined.blocks[1]!), true);
@@ -95,9 +97,9 @@ test('manual edits and bulk resolution track conflict offsets without replacing 
   const kept = resolveBlock(prefixed, 1, 'keep');
   assert.equal(kept.text, 'comment\n' + text);
   assert.equal(kept.blocks.some(isPending), false);
-  const appended = resolveBlock(prefixed, 1, 'take', 'theirs');
-  assert.match(appended.text, /edited by hand\nincoming\n$/);
-  assert.equal(resolveSimpleDraft(resolveBlock(initial, 0, 'take', 'ours')).count, 0);
+  const replaced = resolveBlock(prefixed, 1, 'take', 'theirs');
+  assert.match(replaced.text, /middle\nincoming\n$/);
+  assert.equal(resolveDraftBatch(resolveBlock(initial, 0, 'take', 'ours'), 'simple').count, 0);
 });
 
 test('taking a side after editing adjacent empty conflict ranges preserves draft text', () => {
@@ -106,8 +108,37 @@ test('taking a side after editing adjacent empty conflict ranges preserves draft
   const edited = editDraft(initial, 'manual\n', { start: 0, end: 0 }, 7);
   const second = resolveBlock(edited, 1, 'take', 'theirs');
   assert.equal(second.text, 'manual\nsecond right\n');
-  const first = resolveBlock(second, 0, 'take', 'ours');
-  assert.equal(first.text, 'manual\nfirst left\nsecond right\n');
+  const first = resolveBlock(second, 0, 'keep');
+  assert.equal(first.text, 'manual\nsecond right\n');
+});
+
+test('clean changes start pending and can be applied per side independently of conflicts', () => {
+  const base = 'title\noriginal left\nshared one\noriginal conflict\nshared two\noriginal right\nend\n';
+  const ours = base.replace('original left', 'changed left').replace('original conflict', 'left conflict');
+  const theirs = base.replace('original right', 'changed right').replace('original conflict', 'right conflict');
+  const working = base.replace('original left', 'changed left').replace('original right', 'changed right')
+    .replace('original conflict\n', blockText('left conflict\n', 'right conflict\n', 'original conflict\n')) + '// local edit\n';
+  const initial = createDraft(working, 7, new Map(), false, { base, ours, theirs });
+  assert.equal(initial.text, base + '// local edit\n');
+  assert.deepEqual(initial.blocks.map((block) => block.kind), ['change', 'conflict', 'change']);
+  assert.equal(resolveDraftBatch(initial, 'simple').count, 0);
+  const left = resolveDraftBatch(initial, 'ours');
+  assert.equal(left.count, 1);
+  assert.match(left.draft.text, /changed left/);
+  assert.match(left.draft.text, /original right/);
+  const all = resolveDraftBatch(left.draft, 'all');
+  assert.equal(all.count, 1);
+  assert.match(all.draft.text, /changed right/);
+  assert.match(all.draft.text, /original conflict/);
+  assert.deepEqual(all.draft.blocks.map(isPending), [false, true, false]);
+  assert.equal(resolveBlock(initial, 0, 'ignore', 'ours').text, initial.text);
+});
+
+test('choosing the only nonempty alternative finishes a conflict in one click', () => {
+  const initial = createDraft(blockText('', 'incoming\n', 'base\n'), 7, new Map(), false);
+  const incoming = resolveBlock(initial, 0, 'take', 'theirs');
+  assert.equal(incoming.text, 'incoming\n');
+  assert.equal(isPending(incoming.blocks[0]!), false);
 });
 
 test('simple conflict resolution combines independent edits and rejects overlapping or ambiguous edits', () => {

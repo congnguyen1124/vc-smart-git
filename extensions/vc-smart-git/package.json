@@ -1,0 +1,270 @@
+{
+  "name": "vc-smart-git",
+  "displayName": "VC Smart Git",
+  "description": "A JetBrains-inspired Git tool window for Visual Studio Code.",
+  "version": "1.1.3",
+  "icon": "resources/app-logo.png",
+  "publisher": "congnguyencn",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/congnguyen1124/vc-smart-git.git",
+    "directory": "extensions/vc-smart-git"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "git",
+    "scm",
+    "jetbrains",
+    "conflict",
+    "merge"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "vcSmartGit.open",
+        "title": "VC Smart Git: Open Git Tool Window",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "vcSmartGit.refresh",
+        "title": "VC Smart Git: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "vcSmartGit.fetch",
+        "title": "VC Smart Git: Fetch All Remotes",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "vcSmartGit.pull",
+        "title": "VC Smart Git: Pull (Fast-forward Only)",
+        "icon": "$(arrow-down)"
+      },
+      {
+        "command": "vcSmartGit.push",
+        "title": "VC Smart Git: Push",
+        "icon": "$(arrow-up)"
+      },
+      {
+        "command": "vcSmartGit.stageAll",
+        "title": "VC Smart Git: Stage All Changes"
+      },
+      {
+        "command": "vcSmartGit.unstageAll",
+        "title": "VC Smart Git: Unstage All Changes"
+      },
+      {
+        "command": "vcSmartGit.abortOperation",
+        "title": "VC Smart Git: Abort Current Git Operation"
+      },
+      {
+        "command": "vcSmartGit.continueOperation",
+        "title": "VC Smart Git: Continue Current Git Operation"
+      },
+      {
+        "command": "vcSmartGit.annotateBlame",
+        "title": "Annotate with Git Blame",
+        "category": "VC Smart Git"
+      },
+      {
+        "command": "vcSmartGit.hideBlame",
+        "title": "Close Annotations",
+        "category": "VC Smart Git"
+      },
+      {
+        "command": "vcSmartGit.showBlameCommit",
+        "title": "Show in VC Smart Git Log",
+        "category": "VC Smart Git"
+      },
+      {
+        "command": "vcSmartGit.showBlameDiff",
+        "title": "Show Diff",
+        "category": "VC Smart Git"
+      },
+      {
+        "command": "vcSmartGit.copyBlameRevision",
+        "title": "Copy Revision Number",
+        "category": "VC Smart Git"
+      },
+      {
+        "command": "vcSmartGit.openBlameRevision",
+        "title": "Open Revision",
+        "category": "VC Smart Git"
+      },
+      {
+        "command": "vcSmartGit.openPreviousBlameRevision",
+        "title": "Open Previous Revision",
+        "category": "VC Smart Git"
+      },
+      {
+        "command": "vcSmartGit.viewBlameInBrowser",
+        "title": "View Revision in Browser",
+        "category": "VC Smart Git"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "vcSmartGitActivity",
+          "title": "Smart Git",
+          "icon": "resources/git-tool.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "vcSmartGit",
+          "title": "Git",
+          "icon": "resources/git-tool.svg"
+        }
+      ]
+    },
+    "views": {
+      "vcSmartGitActivity": [
+        {
+          "id": "vcSmartGit.activityLauncher",
+          "name": "Smart Git"
+        }
+      ],
+      "vcSmartGit": [
+        {
+          "id": "vcSmartGit.toolWindow",
+          "name": "VC Smart Git",
+          "type": "webview"
+        }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        {
+          "command": "vcSmartGit.fetch",
+          "when": "view == vcSmartGit.toolWindow",
+          "group": "navigation@1"
+        },
+        {
+          "command": "vcSmartGit.refresh",
+          "when": "view == vcSmartGit.toolWindow",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "vcSmartGit.annotateBlame",
+          "when": "editorTextFocus && resourceScheme == file && !vcSmartGit.blameVisible",
+          "group": "navigation@1"
+        },
+        {
+          "command": "vcSmartGit.hideBlame",
+          "when": "editorTextFocus && resourceScheme == file && vcSmartGit.blameVisible",
+          "group": "navigation@1"
+        },
+        {
+          "command": "vcSmartGit.showBlameCommit",
+          "when": "editorTextFocus && resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine",
+          "group": "navigation@2"
+        },
+        {
+          "command": "vcSmartGit.showBlameDiff",
+          "when": "editorTextFocus && resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine",
+          "group": "navigation@3"
+        },
+        {
+          "command": "vcSmartGit.copyBlameRevision",
+          "when": "editorTextFocus && resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine",
+          "group": "navigation@4"
+        },
+        {
+          "command": "vcSmartGit.openBlameRevision",
+          "when": "editorTextFocus && resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine",
+          "group": "navigation@5"
+        },
+        {
+          "command": "vcSmartGit.openPreviousBlameRevision",
+          "when": "editorTextFocus && resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine",
+          "group": "navigation@6"
+        },
+        {
+          "command": "vcSmartGit.viewBlameInBrowser",
+          "when": "editorTextFocus && resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine",
+          "group": "navigation@7"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "vcSmartGit.annotateBlame",
+          "when": "resourceScheme == file && !vcSmartGit.blameVisible"
+        },
+        {
+          "command": "vcSmartGit.hideBlame",
+          "when": "resourceScheme == file && vcSmartGit.blameVisible"
+        },
+        {
+          "command": "vcSmartGit.showBlameCommit",
+          "when": "resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine"
+        },
+        {
+          "command": "vcSmartGit.showBlameDiff",
+          "when": "resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine"
+        },
+        {
+          "command": "vcSmartGit.copyBlameRevision",
+          "when": "resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine"
+        },
+        {
+          "command": "vcSmartGit.openBlameRevision",
+          "when": "resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine"
+        },
+        {
+          "command": "vcSmartGit.openPreviousBlameRevision",
+          "when": "resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine"
+        },
+        {
+          "command": "vcSmartGit.viewBlameInBrowser",
+          "when": "resourceScheme == file && vcSmartGit.blameVisible && vcSmartGit.blameCommittedLine"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "VC Smart Git",
+      "properties": {
+        "vcSmartGit.gitPath": {
+          "type": "string",
+          "default": "git",
+          "description": "Path to the Git executable. Restart the extension after changing it."
+        },
+        "vcSmartGit.autoRefresh": {
+          "type": "boolean",
+          "default": true,
+          "description": "Refresh the tool window when files, editors, or repository state change."
+        },
+        "vcSmartGit.logLimit": {
+          "type": "number",
+          "default": 200,
+          "minimum": 25,
+          "maximum": 2000,
+          "description": "Maximum number of commits loaded in the Log tab."
+        },
+        "vcSmartGit.confirmDestructiveActions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ask before discarding changes, deleting branches, or aborting a Git operation."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "clean": "node ../../scripts/clean-extension.mjs",
+    "compile": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "watch": "tsc -w -p tsconfig.json",
+    "test": "npm run compile && node --test out/test/*.test.js",
+    "package": "npm run check && npm test && node ../../scripts/package-extension.mjs"
+  }
+}

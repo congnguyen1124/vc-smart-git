@@ -39,7 +39,7 @@
     return { blocks, malformed: malformed || Boolean(block), lineCount: lines.length };
   }
 
-  function createDraft(text, markerSize, bases, noAncestor) {
+  function createDraft(text, markerSize, bases, noAncestor, revisions) {
     const scan = scanConflicts(text, markerSize);
     if (scan.malformed) return { text, blocks: [] };
     const parts = [];
@@ -56,11 +56,85 @@
       previousEnd = original.end;
       offset = end;
       return {
-        original, base, start, end, ours: null, theirs: null, manual: false,
+        original, base, start, end, ours: null, theirs: null, manual: false, kind: 'conflict',
         simple: candidate?.malformed || candidate?.blocks.length ? undefined : simple,
       };
     });
     parts.push(text.slice(previousEnd));
+    const draft = { text: parts.join(''), blocks };
+    return blocks.length && revisions ? separateCleanChanges(draft, revisions) : draft;
+  }
+
+  function separateCleanChanges(draft, revisions) {
+    const lines = (text) => text?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+    if (revisions.base === undefined || revisions.ours === undefined || revisions.theirs === undefined) return draft;
+    const base = lines(revisions.base);
+    const projected = lines(draft.text);
+    const current = lines(revisions.ours);
+    const incoming = lines(revisions.theirs);
+    const ours = alignLines(base, current);
+    const theirs = alignLines(base, incoming);
+    const offsets = [0];
+    for (const line of projected) offsets.push(offsets.at(-1) + line.length);
+    const groups = [...draft.blocks];
+    let conflictIndex = 0;
+
+    function sideChange(spans, source, start, end, text) {
+      const index = upperBound(spans, start, 'beforeEnd');
+      const span = spans[index];
+      const previous = spans[index - 1];
+      // A zero-length edit at this line belongs to the preceding diff span.
+      const match = start === end && previous?.beforeStart === start ? previous : span;
+      if (match?.beforeStart === start && match.beforeEnd === end && !match.equal) {
+        if (source.slice(match.afterStart, match.afterEnd).join('') !== text) return;
+        return { changed: true, start: match.afterStart, end: match.afterEnd };
+      }
+      if (span?.equal && span.beforeStart <= start && span.beforeEnd >= end) {
+        const from = span.afterStart + start - span.beforeStart;
+        return { changed: false, start: from, end: from + end - start };
+      }
+      if (start === end && start === base.length && span === undefined) {
+        return { changed: false, start: source.length, end: source.length };
+      }
+      return undefined;
+    }
+
+    for (const span of alignLines(base, projected)) {
+      if (span.equal) continue;
+      const start = offsets[span.afterStart];
+      const end = offsets[span.afterEnd];
+      while (draft.blocks[conflictIndex]?.end < start) conflictIndex += 1;
+      const conflict = draft.blocks[conflictIndex];
+      // Only separate Git's clean changes when they match an index revision
+      // exactly. Keep unrelated worktree edits and ambiguous adjacent changes.
+      if (conflict && conflict.start <= end) continue;
+      const replacement = projected.slice(span.afterStart, span.afterEnd).join('');
+      const left = sideChange(ours, current, span.beforeStart, span.beforeEnd, replacement);
+      const right = sideChange(theirs, incoming, span.beforeStart, span.beforeEnd, replacement);
+      if (!left || !right || (!left.changed && !right.changed)) continue;
+      const original = base.slice(span.beforeStart, span.beforeEnd).join('');
+      groups.push({
+        kind: 'change', base: original, start, end, manual: false,
+        original: { ours: left.changed ? replacement : original, theirs: right.changed ? replacement : original },
+        ours: left.changed ? null : 'processed', theirs: right.changed ? null : 'processed',
+        ranges: { ours: left, theirs: right, base: { start: span.beforeStart, end: span.beforeEnd } },
+      });
+    }
+    if (groups.length === draft.blocks.length) return draft;
+    groups.sort((left, right) => left.start - right.start);
+    let cursor = 0;
+    let shift = 0;
+    const parts = [];
+    const blocks = groups.map((block) => {
+      const start = block.start + shift;
+      if (block.kind === 'conflict') return { ...block, start, end: block.end + shift };
+      parts.push(draft.text.slice(cursor, block.start), block.base);
+      cursor = block.end;
+      const end = start + block.base.length;
+      shift += block.base.length - (block.end - block.start);
+      return { ...block, start, end };
+    });
+    parts.push(draft.text.slice(cursor));
     return { text: parts.join(''), blocks };
   }
 
@@ -77,18 +151,29 @@
     return block.simple !== undefined && !block.manual && block.ours === null && block.theirs === null;
   }
 
-  function resolveSimpleDraft(draft) {
+  function canApplyCleanChange(block, side) {
+    return block.kind === 'change' && !block.manual && (side === 'all' ? isPending(block) : block[side] === null);
+  }
+
+  function resolveDraftBatch(draft, mode) {
     const parts = [];
     let cursor = 0;
     let shift = 0;
     let count = 0;
     const blocks = draft.blocks.map((block) => {
       const start = block.start + shift;
-      if (!canResolveSimple(block)) return shift ? { ...block, start, end: block.end + shift } : block;
-      parts.push(draft.text.slice(cursor, block.start), block.simple);
+      let replacement;
+      if (mode === 'simple') {
+        if (canResolveSimple(block)) replacement = block.simple;
+      } else if (canApplyCleanChange(block, mode)) {
+        const side = mode === 'all' ? (block.ours === null ? 'ours' : 'theirs') : mode;
+        replacement = block.original[side];
+      }
+      if (replacement === undefined) return shift ? { ...block, start, end: block.end + shift } : block;
+      parts.push(draft.text.slice(cursor, block.start), replacement);
       cursor = block.end;
-      const end = start + block.simple.length;
-      shift += block.simple.length - (block.end - block.start);
+      const end = start + replacement.length;
+      shift += replacement.length - (block.end - block.start);
       count += 1;
       return { ...block, start, end, ours: 'processed', theirs: 'processed' };
     });
@@ -96,22 +181,26 @@
     return { draft: count ? { text: parts.join(''), blocks } : draft, count };
   }
 
-  function resolveBlock(draft, index, choice, side) {
+  function resolveBlock(draft, index, choice, side, resolveBoth = false) {
     const block = draft.blocks[index];
     if (!block || !isPending(block)) return draft;
     let replacement = draft.text.slice(block.start, block.end);
     let next = { ...block };
     if (choice === 'take' && block[side] === null) {
       const content = block.original[side];
-      const other = side === 'ours' ? block.theirs : block.ours;
-      const append = block.manual || other === 'accepted';
+      const other = side === 'ours' ? 'theirs' : 'ours';
+      const append = block.kind === 'conflict' && block[other] === 'accepted';
       if (!append) replacement = content;
-      else if (content && (other !== 'accepted' || replacement !== content)) {
+      else if (content && replacement !== content) {
         replacement += replacement && !replacement.endsWith('\n') ? '\n' + content : content;
       }
       next[side] = 'accepted';
+      if (resolveBoth || block.kind === 'change' || block.original[other] === '') next[other] ??= 'processed';
     } else if (choice === 'ignore' && canIgnoreSide(block, side)) {
       next[side] = 'ignored';
+      if ((resolveBoth || block.kind === 'change') && (block.base !== undefined || block.manual)) {
+        next[side === 'ours' ? 'theirs' : 'ours'] ??= 'ignored';
+      }
     } else if (choice === 'keep') {
       next = { ...block, ours: block.ours ?? 'processed', theirs: block.theirs ?? 'processed' };
     } else if (choice === 'base' && block.base !== undefined) {
@@ -519,7 +608,7 @@
 
   return {
     scanConflicts, conflictKey, recoverConflictBases, resolveSimpleBlock, createDraft, isPending,
-    canIgnoreSide, canResolveSimple, resolveSimpleDraft, resolveBlock, editDraft, draftRegions,
+    canIgnoreSide, canApplyCleanChange, canResolveSimple, resolveDraftBatch, resolveBlock, editDraft, draftRegions,
     splitLines, changeColors, sourceRanges, createPaneLayout, mapRow, paneRow,
   };
 });

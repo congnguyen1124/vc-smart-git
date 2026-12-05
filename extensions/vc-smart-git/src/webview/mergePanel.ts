@@ -38,6 +38,12 @@ function mergeHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
         Resolve Simple Conflicts
       </button>
     </div>
+    <div class="clean-actions" role="group" aria-label="Apply non-conflicting changes">
+      <span class="muted">Non-conflicting</span>
+      <button id="applyCurrentChanges" type="button" title="Apply non-conflicting changes from Current" disabled>Current</button>
+      <button id="applyAllChanges" type="button" title="Apply all non-conflicting changes" disabled>Both</button>
+      <button id="applyIncomingChanges" type="button" title="Apply non-conflicting changes from Incoming" disabled>Incoming</button>
+    </div>
     <ul class="diff-legend" aria-label="Change colors">
       <li class="diff-added">Added</li>
       <li class="diff-removed">Removed</li>
@@ -81,6 +87,10 @@ function mergeHtml(webview: vscode.Webview, extensionUri: vscode.Uri): string {
       </footer>
     </section>
   </main>
+  <div id="resolveChoices" class="resolve-choices hidden" role="group" aria-label="Resolve conflict">
+    <button id="resolveCurrent" type="button">Resolve using Current</button>
+    <button id="resolveIncoming" type="button">Resolve using Incoming</button>
+  </div>
   <footer class="page-footer">
     <div id="footerHelp" class="muted" role="status">Loading revisions from Git…</div>
     <div class="footer-actions">
